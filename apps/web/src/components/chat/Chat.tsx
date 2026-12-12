@@ -22,7 +22,7 @@ export function Chat() {
 
   // Authenticated socket: the server reads the httpOnly session cookie
   useEffect(() => {
-    const s = io(process.env.NEXT_PUBLIC_SOCKET_URL || undefined, { withCredentials: true, transports: ["websocket", "polling"] });
+    const s = io(process.env.NEXT_PUBLIC_SOCKET_URL || undefined, { withCredentials: true, transports: ["polling", "websocket"] });
     sock.current = s;
     s.on("message:new", (m: Msg & { conversationId: string }) => { setMsgs((cur) => (m.conversationId === activeRef.current && !cur.some((x) => x.id === m.id) ? [...cur, m] : cur)); loadConvs(); });
     s.on("message:read", () => setMsgs((cur) => cur.map((m) => ({ ...m, readAt: m.readAt ?? new Date().toISOString() }))));

@@ -24,8 +24,10 @@ const schema = z.object({
 
 const parsed = schema.safeParse(process.env);
 if (!parsed.success) {
-  console.error("Invalid environment:", parsed.error.flatten().fieldErrors);
-  process.exit(1);
+  // Throw (not process.exit) so a host that embeds the API (root server.js) can keep the website up and report the problem on /api.
+  const fields = parsed.error.flatten().fieldErrors;
+  console.error("Invalid environment:", fields);
+  throw new Error(`Invalid environment: missing or invalid ${Object.keys(fields).join(", ")}`);
 }
 export const config = parsed.data;
 export const isProd = config.NODE_ENV === "production";
