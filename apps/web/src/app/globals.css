@@ -1,0 +1,26 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+body { @apply bg-brand-ivory text-brand-ink antialiased font-sans; }
+::selection { background: #FAB014; color: #17102b; }
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-orange focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed; }
+  .btn-primary { @apply btn bg-brand-orange text-brand-ink hover:-translate-y-0.5 hover:shadow-lift active:translate-y-0; }
+  .btn-purple { @apply btn bg-brand-purple text-white hover:-translate-y-0.5 hover:bg-[#6a33c0] hover:shadow-glow active:translate-y-0; }
+  .btn-ghost { @apply btn border border-brand-violet/20 bg-transparent text-brand-ink hover:border-brand-purple hover:text-brand-purple; }
+  .btn-ghost-dark { @apply btn border border-white/30 text-white hover:bg-white hover:text-brand-ink; }
+  .input { @apply w-full rounded-xl border border-brand-violet/15 bg-white px-4 py-3 text-sm outline-none transition placeholder:text-brand-violet/40 focus:border-brand-purple focus:ring-2 focus:ring-brand-purple/20; }
+  .label { @apply mb-1.5 block text-sm font-medium text-brand-violet/80; }
+  .card { @apply rounded-2xl border border-brand-violet/10 bg-white shadow-card; }
+  .display { @apply font-display font-medium tracking-tight; }
+  .container-x { @apply mx-auto w-full max-w-7xl px-5 sm:px-8; }
+  .section { @apply py-20 sm:py-28; }
+  .eyebrow { @apply inline-flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.22em] text-brand-purple before:h-px before:w-7 before:bg-brand-orange before:content-[""]; }
+}
+.lk-room-wrap .lk-video-conference { height: 100%; }
+/* rebuild */

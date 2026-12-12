@@ -1,0 +1,696 @@
+// HesoDevix Academy — relational schema (MySQL / MariaDB via XAMPP)
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────── Enums ─────────────
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  INSTRUCTOR
+  STUDENT
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING
+}
+
+enum PublishStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum LearningMode {
+  ONLINE
+  PHYSICAL
+  HYBRID
+}
+
+enum CourseLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum EnrollmentStatus {
+  APPLIED
+  APPROVED
+  ACTIVE
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  REFUND_REQUESTED
+  REFUNDED
+}
+
+enum LessonType {
+  VIDEO
+  TEXT
+  MATERIAL
+}
+
+enum SessionStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+}
+
+enum QuestionType {
+  SINGLE
+  MULTIPLE
+  TRUE_FALSE
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  GRADED
+  RETURNED
+}
+
+enum ConversationType {
+  DIRECT
+  SUPPORT
+}
+
+enum ReferralStatus {
+  PENDING
+  APPROVED
+  PAID
+  REJECTED
+}
+
+// ───────────── Users ─────────────
+model User {
+  id               String     @id @default(cuid())
+  email            String     @unique
+  passwordHash     String
+  role             Role       @default(STUDENT)
+  status           UserStatus @default(PENDING)
+  emailVerifiedAt  DateTime?
+  fullName         String
+  phone            String?
+  avatarUrl        String? @db.VarChar(500)
+  lastLoginAt      DateTime?
+  tokenVersion     Int        @default(0)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  student      StudentProfile?
+  instructor   InstructorProfile?
+  enrollments  Enrollment[]
+  submissions  AssignmentSubmission[]
+  attempts     QuizAttempt[]
+  progress     LessonProgress[]
+  attendances  Attendance[]
+  certificates Certificate[]
+  notifications Notification[]
+  messages     Message[]
+  participants ConversationParticipant[]
+  auditLogs    AuditLog[]
+  tokens       AuthToken[]
+  referralCode ReferralCode?
+  payments     Payment[]
+
+  @@index([role, status])
+}
+
+model StudentProfile {
+  id            String       @id @default(cuid())
+  userId        String       @unique
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studentCode   String       @unique // e.g. HDA-2026-00001
+  dateOfBirth   DateTime?
+  gender        String?
+  city          String?
+  address       String? @db.Text
+  education     String? @db.Text
+  institution   String? @db.VarChar(255)
+  guardianName  String?
+  guardianPhone String?
+  preferredMode LearningMode @default(ONLINE)
+  referredById  String?
+  createdAt     DateTime     @default(now())
+}
+
+model InstructorProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  slug        String   @unique
+  designation String
+  bio         String @db.Text
+  expertise   Json
+  portfolioUrl String? @db.VarChar(500)
+  socialLinks Json?
+  isPublic    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  courses     Course[]
+  sessions    LiveSession[]
+  batches     Batch[]
+}
+
+enum AuthTokenType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+  REFRESH
+}
+
+model AuthToken {
+  id        String        @id @default(cuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  userAgent String? @db.VarChar(500)
+  ip        String?
+  createdAt DateTime      @default(now())
+
+  @@index([userId, type])
+}
+
+// ───────────── Catalog ─────────────
+model Category {
+  id          String        @id @default(cuid())
+  slug        String        @unique
+  name        String @db.VarChar(255)
+  description String? @db.Text
+  icon        String?
+  sortOrder   Int           @default(0)
+  status      PublishStatus @default(PUBLISHED)
+  parentId    String?
+  parent      Category?     @relation("CategoryTree", fields: [parentId], references: [id])
+  children    Category[]    @relation("CategoryTree")
+  courses     Course[]
+}
+
+model Course {
+  id            String        @id @default(cuid())
+  slug          String        @unique
+  title         String @db.VarChar(255)
+  subtitle      String? @db.VarChar(255)
+  description   String @db.Text
+  outcomes      Json
+  requirements  Json
+  thumbnailUrl  String? @db.VarChar(500)
+  level         CourseLevel   @default(BEGINNER)
+  mode          LearningMode  @default(HYBRID)
+  durationWeeks Int?
+  priceCents    Int           @default(0) // minor units (PKR paisa)
+  currency      String        @default("PKR")
+  isFree        Boolean       @default(false)
+  status        PublishStatus @default(DRAFT)
+  seoTitle      String? @db.VarChar(255)
+  seoDescription String? @db.Text
+  categoryId    String
+  category      Category      @relation(fields: [categoryId], references: [id])
+  instructorId  String?
+  instructor    InstructorProfile? @relation(fields: [instructorId], references: [id])
+  completionPercent Int       @default(80) // rule: % lessons for certificate
+  requireQuizzesPassed Boolean @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  modules      Module[]
+  enrollments  Enrollment[]
+  assignments  Assignment[]
+  quizzes      Quiz[]
+  sessions     LiveSession[]
+  batches      Batch[]
+  certificates Certificate[]
+  materials    Material[]
+
+  @@index([status, categoryId])
+}
+
+model Module {
+  id        String   @id @default(cuid())
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title     String @db.VarChar(255)
+  sortOrder Int      @default(0)
+  lessons   Lesson[]
+}
+
+model Lesson {
+  id          String     @id @default(cuid())
+  moduleId    String
+  module      Module     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  title       String @db.VarChar(255)
+  type        LessonType @default(VIDEO)
+  content     String? @db.Text
+  videoKey    String? @db.VarChar(500) // object-storage key; served via signed URL
+  durationSec Int?
+  isPreview   Boolean    @default(false)
+  sortOrder   Int        @default(0)
+  progress    LessonProgress[]
+  materials   Material[]
+}
+
+model Material {
+  id        String   @id @default(cuid())
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessonId  String?
+  lesson    Lesson?  @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  title     String @db.VarChar(255)
+  fileKey   String @db.VarChar(500)
+  mimeType  String
+  sizeBytes Int
+  createdAt DateTime @default(now())
+}
+
+model LessonProgress {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lessonId    String
+  lesson      Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  completedAt DateTime?
+  positionSec Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, lessonId])
+}
+
+// ───────────── Enrollment & payments ─────────────
+model Enrollment {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId  String
+  course    Course           @relation(fields: [courseId], references: [id])
+  batchId   String?
+  batch     Batch?           @relation(fields: [batchId], references: [id])
+  mode      LearningMode     @default(ONLINE)
+  status    EnrollmentStatus @default(APPLIED)
+  note      String? @db.Text
+  referralCodeId String?
+  completedAt DateTime?
+  createdAt DateTime         @default(now())
+  payments  Payment[]
+
+  @@unique([userId, courseId])
+  @@index([status])
+}
+
+model PaymentMethod {
+  id           String   @id @default(cuid())
+  code         String   @unique // easypaisa, jazzcash, bank, cash
+  label        String @db.VarChar(255)
+  instructions String @db.Text // account details are admin-entered, never hardcoded
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  payments     Payment[]
+}
+
+model Payment {
+  id             String        @id @default(cuid())
+  enrollmentId   String
+  enrollment     Enrollment    @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User          @relation(fields: [userId], references: [id])
+  methodId       String
+  method         PaymentMethod @relation(fields: [methodId], references: [id])
+  amountCents    Int
+  currency       String        @default("PKR")
+  transactionRef String?
+  proofKey       String? @db.VarChar(500)
+  status         PaymentStatus @default(PENDING)
+  verifiedById   String?
+  verifiedAt     DateTime?
+  adminNote      String? @db.Text
+  refundReason   String? @db.Text
+  createdAt      DateTime      @default(now())
+
+  @@index([status])
+}
+
+// ───────────── Physical classes ─────────────
+model Classroom {
+  id       String  @id @default(cuid())
+  name     String @db.VarChar(255)  @unique
+  capacity Int
+  location String? @db.VarChar(255)
+  batches  Batch[]
+}
+
+model Batch {
+  id           String   @id @default(cuid())
+  courseId     String
+  course       Course   @relation(fields: [courseId], references: [id])
+  name         String @db.VarChar(255)
+  mode         LearningMode @default(PHYSICAL)
+  capacity     Int
+  startDate    DateTime
+  endDate      DateTime?
+  classroomId  String?
+  classroom    Classroom? @relation(fields: [classroomId], references: [id])
+  instructorId String?
+  instructor   InstructorProfile? @relation(fields: [instructorId], references: [id])
+  isActive     Boolean  @default(true)
+  schedules    BatchSchedule[]
+  enrollments  Enrollment[]
+  sessions     LiveSession[]
+}
+
+model BatchSchedule {
+  id        String @id @default(cuid())
+  batchId   String
+  batch     Batch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  weekday   Int // 0=Sunday
+  startTime String // HH:mm
+  endTime   String
+}
+
+model Holiday {
+  id    String   @id @default(cuid())
+  date  DateTime @unique
+  title String @db.VarChar(255)
+}
+
+// ───────────── Live sessions & attendance ─────────────
+model LiveSession {
+  id           String        @id @default(cuid())
+  courseId     String
+  course       Course        @relation(fields: [courseId], references: [id])
+  batchId      String?
+  batch        Batch?        @relation(fields: [batchId], references: [id])
+  instructorId String?
+  instructor   InstructorProfile? @relation(fields: [instructorId], references: [id])
+  title        String @db.VarChar(255)
+  roomName     String        @unique
+  isPhysical   Boolean       @default(false)
+  scheduledAt  DateTime
+  durationMin  Int           @default(60)
+  startedAt    DateTime?
+  endedAt      DateTime?
+  status       SessionStatus @default(SCHEDULED)
+  waitingRoom  Boolean       @default(true)
+  recordingKey String? @db.VarChar(500)
+  attendances  Attendance[]
+}
+
+model Attendance {
+  id        String           @id @default(cuid())
+  sessionId String
+  session   LiveSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status    AttendanceStatus @default(PRESENT)
+  joinedAt  DateTime?
+  leftAt    DateTime?
+  markedBy  String?
+
+  @@unique([sessionId, userId])
+}
+
+// ───────────── Assessments ─────────────
+model Assignment {
+  id          String   @id @default(cuid())
+  courseId    String
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title       String @db.VarChar(255)
+  instructions String @db.Text
+  maxPoints   Int      @default(100)
+  dueAt       DateTime?
+  submissions AssignmentSubmission[]
+}
+
+model AssignmentSubmission {
+  id           String           @id @default(cuid())
+  assignmentId String
+  assignment   Assignment       @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text         String? @db.Text
+  fileKey      String? @db.VarChar(500)
+  status       SubmissionStatus @default(SUBMITTED)
+  points       Int?
+  feedback     String? @db.Text
+  submittedAt  DateTime         @default(now())
+
+  @@unique([assignmentId, userId])
+}
+
+model Quiz {
+  id          String   @id @default(cuid())
+  courseId    String
+  course      Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title       String @db.VarChar(255)
+  passPercent Int      @default(60)
+  timeLimitMin Int?
+  questions   QuizQuestion[]
+  attempts    QuizAttempt[]
+}
+
+model QuizQuestion {
+  id       String       @id @default(cuid())
+  quizId   String
+  quiz     Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  type     QuestionType @default(SINGLE)
+  prompt   String @db.Text
+  options  Json // string[]
+  correct  Json // number[] — never sent to students
+  points   Int          @default(1)
+  sortOrder Int         @default(0)
+}
+
+model QuizAttempt {
+  id        String   @id @default(cuid())
+  quizId    String
+  quiz      Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers   Json
+  scorePercent Int
+  passed    Boolean
+  createdAt DateTime @default(now())
+}
+
+// ───────────── Certificates ─────────────
+model CertificateTemplate {
+  id          String  @id @default(cuid())
+  name        String @db.VarChar(255)
+  bodyText    String @db.Text  // supports {{student}}, {{course}}, {{date}}
+  signerName  String  @default("Haseebullah")
+  signerTitle String  @default("Founder, CEO & Lead Instructor — HesoDevix Academy")
+  isDefault   Boolean @default(false)
+  certificates Certificate[]
+}
+
+model Certificate {
+  id         String   @id @default(cuid())
+  code       String   @unique // public verification ID
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  courseId   String
+  course     Course   @relation(fields: [courseId], references: [id])
+  templateId String?
+  template   CertificateTemplate? @relation(fields: [templateId], references: [id])
+  issuedAt   DateTime @default(now())
+  revokedAt  DateTime?
+  revokedReason String? @db.Text
+  // Details printed on / verified for the certificate (snapshotted at issue time)
+  fatherName    String?
+  cnic          String?   // full CNIC — staff-only, never returned by public endpoints
+  photoKey      String? @db.VarChar(500)   // private storage key (certphoto/...)
+  publicConsent Boolean   @default(false) // student agreed to show photo, father name and masked CNIC publicly
+  durationText  String?
+  batchName     String?
+  issuedById    String?
+  reissuedFromId String?
+
+  @@index([userId, courseId])
+  @@index([revokedAt])
+}
+
+enum GalleryType {
+  IMAGE
+  VIDEO
+}
+
+model GalleryCategory {
+  id        String @id @default(cuid())
+  slug      String @unique
+  name      String @db.VarChar(255)
+  sortOrder Int    @default(0)
+  items     GalleryItem[]
+}
+
+model GalleryItem {
+  id          String @id @default(cuid())
+  categoryId  String
+  category    GalleryCategory @relation(fields: [categoryId], references: [id])
+  type        GalleryType @default(IMAGE)
+  title       String @db.VarChar(255)
+  description String? @db.Text
+  fileKey     String? @db.VarChar(500)   // uploaded image / video file (private storage, served only when published)
+  mimeType    String?
+  videoUrl    String? @db.VarChar(500)   // external YouTube / Vimeo link
+  isPublished Boolean @default(false)
+  sortOrder   Int     @default(0)
+  createdAt   DateTime @default(now())
+
+  @@index([isPublished, categoryId])
+}
+
+// ───────────── Messaging & notifications ─────────────
+model Conversation {
+  id           String           @id @default(cuid())
+  type         ConversationType @default(DIRECT)
+  subject      String? @db.VarChar(255)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  participants ConversationParticipant[]
+  messages     Message[]
+}
+
+model ConversationParticipant {
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadAt     DateTime?
+
+  @@id([conversationId, userId])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User         @relation(fields: [senderId], references: [id])
+  body           String @db.Text
+  attachmentKey  String? @db.VarChar(500)
+  attachmentName String? @db.VarChar(500)
+  readAt         DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String @db.VarChar(255)
+  body      String @db.Text
+  link      String? @db.VarChar(500)
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId, readAt])
+}
+
+// ───────────── Affiliate ─────────────
+model ReferralCode {
+  id             String   @id @default(cuid())
+  code           String   @unique
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  commissionBps  Int? // override; null → academy default
+  isActive       Boolean  @default(true)
+  referrals      Referral[]
+}
+
+model Referral {
+  id             String         @id @default(cuid())
+  codeId         String
+  code           ReferralCode   @relation(fields: [codeId], references: [id])
+  referredUserId String
+  enrollmentId   String?         @unique
+  commissionCents Int           @default(0)
+  status         ReferralStatus @default(PENDING)
+  createdAt      DateTime       @default(now())
+}
+
+// ───────────── CMS & settings ─────────────
+model Setting {
+  key   String @id
+  value Json
+}
+
+model Banner {
+  id        String  @id @default(cuid())
+  title     String @db.VarChar(255)
+  subtitle  String? @db.VarChar(255)
+  imageUrl  String? @db.VarChar(500)
+  ctaLabel  String?
+  ctaHref   String? @db.VarChar(500)
+  isActive  Boolean @default(true)
+  sortOrder Int     @default(0)
+}
+
+model Testimonial {
+  id          String  @id @default(cuid())
+  name        String @db.VarChar(255)
+  role        String?
+  quote       String @db.Text
+  isVerified  Boolean @default(false) // only genuine reviews are published
+  isPublished Boolean @default(false)
+}
+
+model Faq {
+  id          String  @id @default(cuid())
+  question    String @db.Text
+  answer      String @db.Text
+  sortOrder   Int     @default(0)
+  isPublished Boolean @default(true)
+}
+
+model PageSeo {
+  path        String  @id
+  title       String @db.VarChar(255)
+  description String @db.Text
+  ogImage     String? @db.VarChar(500)
+}
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String @db.VarChar(255)
+  email     String
+  phone     String?
+  message   String @db.Text
+  handledAt DateTime?
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  actor     User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  meta      Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
