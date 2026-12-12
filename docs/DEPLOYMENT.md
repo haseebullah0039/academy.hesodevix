@@ -14,18 +14,18 @@ Websites → **Add website → Node.js Apps → Import Git repository** (`haseeb
 |---|---|
 | Framework preset | Other / Express |
 | Node.js version | 20 or newer |
-| Build command | `npm run build` |
+| Build command | `None` is fine: the build runs from `postinstall` when `BUILD_ON_INSTALL=1` is set (or choose `npm run build` if offered) |
 | Entry file | `server.js` |
 | Start command (if asked) | `npm start` |
 | Root directory | `./` |
 
 ## 3. Environment variables
-Add every variable from [`.env.hostinger.example`](../.env.hostinger.example) in the app's **Environment variables** section. Required: `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `WEB_ORIGIN`, `PUBLIC_WEB_URL`, `NEXT_PUBLIC_SITE_URL`, `NODE_ENV=production`. Add `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` to create the first Super Admin.
+Add every variable from [`.env.hostinger.example`](../.env.hostinger.example) in the app's **Environment variables** section. Set **`BUILD_ON_INSTALL=1`** so the production build runs during Hostinger's `npm install` (local installs skip it). Required: `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `WEB_ORIGIN`, `PUBLIC_WEB_URL`, `NEXT_PUBLIC_SITE_URL`, `NODE_ENV=production`. Add `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` to create the first Super Admin.
 `NEXT_PUBLIC_SITE_URL` is baked in at build time, so set it **before** deploying.
 
 ## 4. Deploy
 Push to `main` (auto-deploy) or press **Deploy**. What happens:
-1. **Build** (`npm run build`): `prisma generate` + `tsc` for the API, then `next build` for the website.
+1. **Build** (runs from `postinstall` because `BUILD_ON_INSTALL=1`; same as `npm run build`): `prisma generate` + `tsc` for the API, then `next build` for the website.
 2. **Start** (`node server.js`): applies migrations (`prisma migrate deploy`), seeds the Super Admin when the seed variables are set (idempotent), then starts the single HTTP server.
 
 Startup problems never crash the process silently: a failed migration is logged and the site still starts; if the API environment is invalid, the website loads and `/api/*` answers `503` until the variables are fixed (see the app **Logs**).
