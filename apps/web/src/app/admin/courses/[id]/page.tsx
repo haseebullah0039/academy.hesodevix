@@ -1,6 +1,7 @@
 "use client";
 import { use, useState } from "react";
 import { Trash2, Upload } from "lucide-react";
+import Link from "next/link";
 import { del, patch, post, upload } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { AutoForm } from "@/components/admin/AutoForm";
@@ -19,7 +20,7 @@ export default function CourseEditor({ params }: { params: Promise<{ id: string 
   const run = async (fn: () => Promise<unknown>) => { setMsg(""); try { await fn(); reload(); } catch (e: any) { setMsg(e.message); } };
   const up = (path: string, name = "file") => (e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files?.[0]; if (!f) return; const fm = new FormData(); fm.set(name, f); fm.set("title", f.name); run(() => upload(path, fm)); e.target.value = ""; };
   return (<>
-    <PageTitle title={c.title} sub={`Status: ${c.status}`} />{msg && <div className="mb-4"><Alert>{msg}</Alert></div>}
+    <PageTitle title={c.title} sub={`Status: ${c.status}`} action={<Link className="btn-ghost" href={`/admin/courses/${id}/preview`}>Preview public page</Link>} />{msg && <div className="mb-4"><Alert>{msg}</Alert></div>}
     <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
       <div className="space-y-6">
         <Panel><h2 className="mb-4 font-semibold">Curriculum</h2>
@@ -30,10 +31,11 @@ export default function CourseEditor({ params }: { params: Promise<{ id: string 
               <label className="inline-flex cursor-pointer items-center gap-1 font-semibold text-brand-purple"><Upload size={14} />Video<input type="file" accept="video/mp4,video/webm" className="hidden" onChange={up(`/manage/lessons/${l.id}/video`)} /></label>
               <label className="inline-flex items-center gap-1 text-xs"><input type="checkbox" defaultChecked={l.isPreview} onChange={(e) => run(() => patch(`/manage/lessons/${l.id}`, { isPreview: e.target.checked }))} />Free preview</label>
               <button aria-label="Delete lesson" className="text-red-600" onClick={() => run(() => del(`/manage/lessons/${l.id}`))}><Trash2 size={14} /></button></li>))}</ul>
-            <details className="border-t border-brand-violet/10 px-4 py-3"><summary className="cursor-pointer text-sm font-semibold text-brand-purple">Add lesson</summary><div className="mt-3"><AutoForm cta="Add lesson" onDone={reload} submit={(v) => post(`/manage/modules/${m.id}/lessons`, v)} fields={[
+            <details className="border-t border-brand-violet/10 px-4 py-3"><summary className="cursor-pointer text-sm font-semibold text-brand-purple">Edit module details</summary><div className="mt-3"><AutoForm reset={false} cta="Save module" onDone={reload} submit={(v) => patch(`/manage/modules/${m.id}`, v)} fields={[{ name: "title", label: "Title", def: m.title }, { name: "durationText", label: "Estimated duration", def: m.durationText }, { name: "description", label: "Description", type: "textarea", def: m.description }, { name: "outcomes", label: "Learning outcomes (one per line)", type: "lines", def: m.outcomes ?? [] }, { name: "sortOrder", label: "Order", type: "number", def: m.sortOrder }]} /></div></details>
+            <details className="border-t border-brand-violet/10 px-4 py-3"><summary className="cursor-pointer text-sm font-semibold text-brand-purple">Add lesson (topic)</summary><div className="mt-3"><AutoForm cta="Add lesson" onDone={reload} submit={(v) => post(`/manage/modules/${m.id}/lessons`, v)} fields={[
               { name: "title", label: "Lesson title", required: true }, { name: "type", label: "Type", type: "select", required: true, def: "VIDEO", options: [["VIDEO", "Video"], ["TEXT", "Text"], ["MATERIAL", "Material"]] },
               { name: "content", label: "Notes / text content", type: "textarea" }, { name: "sortOrder", label: "Order", type: "number", def: m.lessons.length }]} /></div></details></div>))}</div>
-          <div className="mt-5"><AutoForm cta="Add module" onDone={reload} submit={(v) => post(`/manage/courses/${id}/modules`, v)} fields={[{ name: "title", label: "New module title", required: true }, { name: "sortOrder", label: "Order", type: "number", def: c.modules.length }]} /></div></Panel>
+          <div className="mt-5"><AutoForm cta="Add module" onDone={reload} submit={(v) => post(`/manage/courses/${id}/modules`, v)} fields={[{ name: "title", label: "New module title", required: true }, { name: "durationText", label: "Estimated duration (e.g. 2 weeks)" }, { name: "description", label: "Module description", type: "textarea" }, { name: "outcomes", label: "Module learning outcomes (one per line)", type: "lines" }, { name: "sortOrder", label: "Order", type: "number", def: c.modules.length }]} /></div></Panel>
 
         <Panel><h2 className="mb-3 font-semibold">Study materials</h2><ul className="divide-y divide-brand-violet/10 text-sm">{c.materials.map((m: any) => (<li key={m.id} className="flex items-center justify-between py-2.5"><span>{m.title}</span><button className="text-red-600" onClick={() => run(() => del(`/manage/materials/${m.id}`))}><Trash2 size={14} /></button></li>))}</ul>
           <label className="btn-ghost mt-3 cursor-pointer"><Upload size={16} />Upload material (PDF, Office, image, ZIP)<input type="file" className="hidden" onChange={up(`/manage/courses/${id}/materials`)} /></label></Panel>
@@ -45,12 +47,16 @@ export default function CourseEditor({ params }: { params: Promise<{ id: string 
           <QuizBuilder onCreate={(v) => run(() => post(`/manage/courses/${id}/quizzes`, v))} /></Panel>
       </div>
       <div className="space-y-6">
-        <Panel><h2 className="mb-4 font-semibold">Course details</h2><AutoForm reset={false} cta="Save details" onDone={reload} submit={(v) => patch(`/manage/courses/${id}`, v)} fields={[
+        <Panel><h2 className="mb-4 font-semibold">Course details</h2><AutoForm reset={false} cta="Save details" onDone={reload} submit={(v) => patch(`/manage/courses/${id}`, { ...v, ...(v.faqs ? { faqs: v.faqs.map((l: string) => { const [q, ...a] = l.split("|"); return { question: q.trim(), answer: a.join("|").trim() }; }).filter((f: any) => f.question && f.answer) } : {}) })} fields={[
           { name: "title", label: "Title", def: c.title }, { name: "subtitle", label: "Subtitle", def: c.subtitle }, { name: "description", label: "Description", type: "textarea", def: c.description },
           { name: "outcomes", label: "Outcomes (one per line)", type: "lines", def: c.outcomes }, { name: "requirements", label: "Requirements", type: "lines", def: c.requirements },
           { name: "thumbnailUrl", label: "Thumbnail URL", def: c.thumbnailUrl }, { name: "durationWeeks", label: "Weeks", type: "number", def: c.durationWeeks },
           { name: "completionPercent", label: "Certificate: min. completion %", type: "number", def: c.completionPercent }, { name: "requireQuizzesPassed", label: "Require all quizzes passed", type: "checkbox", def: c.requireQuizzesPassed },
-          ...(staff ? [{ name: "priceCents", label: "Price (PKR)", type: "cents" as const, def: c.priceCents / 100 }, { name: "isFree", label: "Free course", type: "checkbox" as const, def: c.isFree }] : []),
+          { name: "totalDays", label: "Total training days", type: "number", def: c.totalDays }, { name: "classesPerWeek", label: "Classes per week", type: "number", def: c.classesPerWeek }, { name: "classMinutes", label: "Daily class duration (minutes)", type: "number", def: c.classMinutes },
+          { name: "audience", label: "Who should take this course", type: "textarea", def: c.audience }, { name: "highlights", label: "Hero highlights (one per line, max 8)", type: "lines", def: c.highlights ?? [] }, { name: "tools", label: "Required software / tools (one per line)", type: "lines", def: c.tools ?? [] },
+          { name: "faqs", label: "FAQs (one per line: Question | Answer)", type: "lines", def: (c.faqs ?? []).map((f: any) => `${f.question} | ${f.answer}`) },
+          ...(staff ? [{ name: "onlinePriceCents", label: "Online fee (PKR)", type: "cents" as const, def: c.onlinePriceCents == null ? undefined : c.onlinePriceCents / 100 }, { name: "physicalPriceCents", label: "Physical fee (PKR)", type: "cents" as const, def: c.physicalPriceCents == null ? undefined : c.physicalPriceCents / 100 },
+            { name: "priceCents", label: "Legacy single price (PKR) — payments fallback only", type: "cents" as const, def: c.priceCents / 100 }, { name: "isFree", label: "Free course", type: "checkbox" as const, def: c.isFree }, { name: "admissionsOpen", label: "Admissions open", type: "checkbox" as const, def: c.admissionsOpen }, { name: "isProgram", label: "Combined career program (shown under Available Programs)", type: "checkbox" as const, def: c.isProgram }] : []),
           { name: "seoTitle", label: "SEO title (≤70)", def: c.seoTitle }, { name: "seoDescription", label: "SEO description (≤170)", type: "textarea", def: c.seoDescription }]} /></Panel>
         {staff && <Panel><h2 className="mb-3 font-semibold">Instructor</h2><select className="input" defaultValue={c.instructorId ?? ""} onChange={(e) => run(() => patch(`/manage/courses/${id}`, { instructorId: e.target.value || null }))}>
           <option value="">Unassigned</option>{ins.data?.items.map((i: any) => <option key={i.slug} value={i.id ?? ""} disabled={!i.id}>{i.user.fullName}</option>)}</select>

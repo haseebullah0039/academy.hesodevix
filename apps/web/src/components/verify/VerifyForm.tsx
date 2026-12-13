@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, CameraOff, Loader2, Search, X } from "lucide-react";
+import { Camera, CameraOff, Loader2, Search, ShieldCheck, X } from "lucide-react";
 
 /** Pulls a certificate ID out of a scanned QR (full /verify/<ID> URL or a bare ID). Only same-site verify links are followed. */
 function extractCode(text: string): string | null {
@@ -65,9 +65,9 @@ export function VerifyForm() {
       <form className="flex flex-col gap-3 sm:flex-row" onSubmit={(e) => { e.preventDefault(); const c = extractCode(code) ?? code.trim().toUpperCase(); if (c) go(c); }}>
         <div className="relative flex-1">
           <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-brand-violet/40" />
-          <input className="input !pl-11" placeholder="HDA-XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} aria-label="Certificate ID" autoComplete="off" spellCheck={false} />
+          <input className="input !pl-11 font-mono tracking-wide" placeholder="HDA-XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} aria-label="Certificate ID" autoComplete="off" spellCheck={false} />
         </div>
-        <button className="btn-primary !px-8" type="submit">Verify</button>
+        <button className="btn-primary !px-8" type="submit"><ShieldCheck size={16} />Verify</button>
       </form>
       <div className="my-5 flex items-center gap-3 text-xs font-semibold uppercase tracking-widest text-brand-violet/40"><span className="h-px flex-1 bg-brand-violet/10" />or<span className="h-px flex-1 bg-brand-violet/10" /></div>
       {!scanning ? (

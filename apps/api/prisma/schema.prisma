@@ -16,6 +16,12 @@ enum Role {
   STUDENT
 }
 
+enum StudentApproval {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum UserStatus {
   ACTIVE
   SUSPENDED
@@ -149,9 +155,25 @@ model StudentProfile {
   institution   String? @db.VarChar(255)
   guardianName  String?
   guardianPhone String?
+  // ── Registration identity (verified by an administrator; students cannot edit these) ──
+  fatherName    String?      @db.VarChar(100)
+  cnic          String?      @unique @db.VarChar(15) // digits only, 13 chars
+  // Existing students default to APPROVED so nobody is locked out by this migration; new registrations are created as PENDING.
+  approvalStatus StudentApproval @default(APPROVED)
+  reviewedAt    DateTime?
+  reviewedById  String?
+  rejectionReason String?    @db.VarChar(500)
+  // ── Profile completed by the student after approval ──
+  province      String?      @db.VarChar(100)
+  postalCode    String?      @db.VarChar(20)
+  emergencyName String?      @db.VarChar(100)
+  emergencyPhone String?     @db.VarChar(30)
+  additionalInfo String?     @db.Text
   preferredMode LearningMode @default(ONLINE)
   referredById  String?
   createdAt     DateTime     @default(now())
+
+  @@index([approvalStatus])
 }
 
 model InstructorProfile {
@@ -219,7 +241,18 @@ model Course {
   level         CourseLevel   @default(BEGINNER)
   mode          LearningMode  @default(HYBRID)
   durationWeeks Int?
-  priceCents    Int           @default(0) // minor units (PKR paisa)
+  totalDays     Int?          // total training days
+  classesPerWeek Int?
+  classMinutes  Int?          // daily class duration
+  audience      String?       @db.Text // who should take the course
+  tools         Json?         // required software / equipment (string[])
+  highlights    Json?         // short hero highlights (string[])
+  faqs          Json?         // [{ question, answer }]
+  admissionsOpen Boolean      @default(true)
+  isProgram     Boolean       @default(false) // true = combined career program (shown in "Available Programs"); false = individual course
+  onlinePriceCents   Int?     // separate fees; null = not configured (shown as "on request")
+  physicalPriceCents Int?
+  priceCents    Int           @default(0) // legacy single price: fallback for payments only, never shown as a mode fee
   currency      String        @default("PKR")
   isFree        Boolean       @default(false)
   status        PublishStatus @default(DRAFT)
@@ -242,6 +275,7 @@ model Course {
   batches      Batch[]
   certificates Certificate[]
   materials    Material[]
+  applications AdmissionApplication[]
 
   @@index([status, categoryId])
 }
@@ -251,6 +285,9 @@ model Module {
   courseId  String
   course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
   title     String @db.VarChar(255)
+  description String? @db.Text
+  durationText String? @db.VarChar(100)
+  outcomes  Json?     // string[]
   sortOrder Int      @default(0)
   lessons   Lesson[]
 }
@@ -375,6 +412,7 @@ model Batch {
   schedules    BatchSchedule[]
   enrollments  Enrollment[]
   sessions     LiveSession[]
+  applications AdmissionApplication[]
 }
 
 model BatchSchedule {
@@ -668,6 +706,34 @@ model PageSeo {
   title       String @db.VarChar(255)
   description String @db.Text
   ogImage     String? @db.VarChar(500)
+}
+
+enum ApplicationStatus {
+  NEW
+  CONTACTED
+  APPROVED
+  REJECTED
+}
+
+/// Public admission application (no account needed). Staff review it and contact the applicant.
+model AdmissionApplication {
+  id        String            @id @default(cuid())
+  courseId  String?
+  course    Course?           @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  batchId   String?
+  batch     Batch?            @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  mode      LearningMode?
+  fullName  String            @db.VarChar(255)
+  email     String            @db.VarChar(255)
+  phone     String            @db.VarChar(40)
+  city      String?           @db.VarChar(120)
+  education String?           @db.VarChar(255)
+  note      String?           @db.Text
+  status    ApplicationStatus @default(NEW)
+  staffNote String?           @db.Text
+  createdAt DateTime          @default(now())
+
+  @@index([status, createdAt])
 }
 
 model ContactMessage {

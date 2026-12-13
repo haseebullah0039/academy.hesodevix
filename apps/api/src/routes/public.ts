@@ -3,22 +3,18 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { prisma } from "../db";
 import { ah } from "../lib/async";
-import { notFound } from "../lib/errors";
+import { badRequest, notFound } from "../lib/errors";
 import { stripTags } from "../lib/security";
 import { body, query } from "../middleware/validate";
 import { sendMail } from "../lib/mailer";
 import { maskCnic } from "../lib/certificates";
 import { parseVideoUrl } from "../lib/gallery";
 import { resolveKey } from "../lib/storage";
+import { cardUpcomingBatches, courseCard, courseDetailSelect, shapeCourseDetail } from "../lib/course-public";
 
 export const publicRouter = Router();
 
-const courseCard = {
-  id: true, slug: true, title: true, subtitle: true, thumbnailUrl: true, level: true, mode: true,
-  durationWeeks: true, priceCents: true, currency: true, isFree: true,
-  category: { select: { slug: true, name: true } },
-  instructor: { select: { slug: true, user: { select: { fullName: true } } } },
-} as const;
+
 
 publicRouter.get("/categories", ah(async (_req, res) => {
   const items = await prisma.category.findMany({
@@ -34,7 +30,7 @@ publicRouter.get("/courses", ah(async (req, res) => {
     category: z.string().max(80).optional(), q: z.string().max(100).optional(),
     mode: z.enum(["ONLINE", "PHYSICAL", "HYBRID"]).optional(),
     level: z.enum(["BEGINNER", "INTERMEDIATE", "ADVANCED"]).optional(),
-    page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(12),
+    page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(12),
   }));
   const where = {
     status: "PUBLISHED" as const,
@@ -44,25 +40,18 @@ publicRouter.get("/courses", ah(async (req, res) => {
     ...(q.q ? { OR: [{ title: { contains: q.q } }, { subtitle: { contains: q.q } }] } : {}),
   };
   const [items, total] = await Promise.all([
-    prisma.course.findMany({ where, select: courseCard, orderBy: { createdAt: "desc" }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
+    prisma.course.findMany({ where, select: { ...courseCard, _count: { select: cardUpcomingBatches() } }, orderBy: [{ category: { sortOrder: "asc" } }, { createdAt: "desc" }], skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
     prisma.course.count({ where }),
   ]);
-  res.json({ items, total, page: q.page, pageSize: q.pageSize });
+  res.json({ items: items.map(({ _count, ...c }) => ({ ...c, openBatches: _count.batches })), total, page: q.page, pageSize: q.pageSize });
 }));
 
 publicRouter.get("/courses/:slug", ah(async (req, res) => {
-  const c = await prisma.course.findFirst({
-    where: { slug: String(req.params.slug), status: "PUBLISHED" },
-    select: { ...courseCard, description: true, outcomes: true, requirements: true, seoTitle: true, seoDescription: true,
-      batches: { where: { isActive: true, startDate: { gte: new Date(Date.now() - 30 * 864e5) } }, orderBy: { startDate: "asc" },
-        select: { id: true, name: true, mode: true, startDate: true, capacity: true, schedules: { select: { weekday: true, startTime: true, endTime: true } } } },
-      modules: { orderBy: { sortOrder: "asc" }, select: { id: true, title: true,
-        // curriculum outline only: no videoKey / content leaks to non-enrolled users
-        lessons: { orderBy: { sortOrder: "asc" }, select: { id: true, title: true, type: true, durationSec: true, isPreview: true } } } } },
-  });
+  const c = await prisma.course.findFirst({ where: { slug: String(req.params.slug), status: "PUBLISHED" }, select: courseDetailSelect() });
   if (!c) throw notFound("Course not found");
-  res.json({ course: c });
+  res.json({ course: shapeCourseDetail(c) });
 }));
+
 
 publicRouter.get("/instructors", ah(async (_req, res) => {
   const items = await prisma.instructorProfile.findMany({
@@ -110,6 +99,41 @@ publicRouter.post("/contact", contactLimiter, ah(async (req, res) => {
   await sendMail(typeof to === "string" ? to : "contact@hesodevixstudio.com", "New contact message",
     `<p>${stripTags(d.name)} (${d.email}) wrote:</p><p>${stripTags(d.message).replace(/\n/g, "<br>")}</p>`).catch(() => {});
   res.status(201).json({ ok: true, id: m.id });
+}));
+
+const applyLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 10, message: { error: "Too many applications from this connection. Please try again later or contact us on WhatsApp." } });
+/** Public admission application: no login. Validates the course, learning mode and batch on the server. */
+publicRouter.post("/applications", applyLimiter, ah(async (req, res) => {
+  const d = body(req, z.object({
+    courseId: z.string().max(40).optional(), batchId: z.string().max(40).optional(), mode: z.enum(["ONLINE", "PHYSICAL"]).optional(),
+    fullName: z.string().trim().min(2).max(100), email: z.string().trim().email().max(200), phone: z.string().trim().min(7).max(30),
+    city: z.string().trim().max(100).optional(), education: z.string().trim().max(200).optional(), note: z.string().trim().max(1500).optional(),
+  }));
+  let course: { id: string; title: string; mode: string; admissionsOpen: boolean } | null = null;
+  if (d.courseId) {
+    course = await prisma.course.findFirst({ where: { id: d.courseId, status: "PUBLISHED" }, select: { id: true, title: true, mode: true, admissionsOpen: true } });
+    if (!course) throw notFound("Course not available");
+    if (!course.admissionsOpen) throw badRequest("Admissions for this course are currently closed. Please contact us on WhatsApp.");
+    if (d.mode && course.mode !== "HYBRID" && course.mode !== d.mode) throw badRequest(`This course is only offered ${course.mode === "ONLINE" ? "online" : "as physical classes"}`);
+  }
+  let batchName: string | null = null;
+  if (d.batchId) {
+    if (!course) throw badRequest("Select a course before choosing a batch");
+    const b = await prisma.batch.findFirst({ where: { id: d.batchId, courseId: course.id, isActive: true },
+      select: { name: true, mode: true, capacity: true, _count: { select: { enrollments: { where: { status: { in: ["APPROVED", "ACTIVE"] } } } } } } });
+    if (!b) throw badRequest("Batch not available");
+    if (d.mode && b.mode !== "HYBRID" && b.mode !== d.mode) throw badRequest("This batch is for a different learning mode");
+    if (b._count.enrollments >= b.capacity) throw badRequest("This batch is full. Please choose another batch or contact us.");
+    batchName = b.name;
+  }
+  const a = await prisma.admissionApplication.create({ data: { courseId: course?.id, batchId: d.batchId, mode: d.mode,
+    fullName: stripTags(d.fullName), email: d.email, phone: stripTags(d.phone), city: d.city && stripTags(d.city), education: d.education && stripTags(d.education), note: d.note && stripTags(d.note) } });
+  const admins = await prisma.user.findMany({ where: { role: { in: ["SUPER_ADMIN", "ADMIN"] }, status: "ACTIVE" }, select: { id: true } });
+  await prisma.notification.createMany({ data: admins.map((u) => ({ userId: u.id, title: "New admission application", body: `${a.fullName} — ${course?.title ?? "general enquiry"}`, link: "/admin/applications" })) }).catch(() => {});
+  const to = (await prisma.setting.findUnique({ where: { key: "academy.contactEmail" } }))?.value;
+  await sendMail(typeof to === "string" ? to : "contact@hesodevixstudio.com", "New admission application",
+    `<p><b>${a.fullName}</b> (${a.email}, ${a.phone}) applied.</p><p>Course: ${course?.title ?? "—"}<br>Mode: ${d.mode ?? "—"}<br>Batch: ${batchName ?? "—"}<br>City: ${a.city ?? "—"}<br>Education: ${a.education ?? "—"}</p>${a.note ? `<p>${a.note}</p>` : ""}`).catch(() => {});
+  res.status(201).json({ ok: true, id: a.id });
 }));
 
 /** Backend verification. Only approved fields are returned; photo / father name / masked CNIC only with the student's consent; revoked certificates expose nothing personal. */

@@ -11,7 +11,7 @@ export const BRAND = {
   founderUrl: "https://haseebullah.pro",
   /** Set to the founder's real LinkedIn profile URL (https://www.linkedin.com/in/...) to show the LinkedIn button. Left empty until provided. */
   founderGithub: "https://github.com/haseebullah0039",
-  founderLinkedIn: "",
+  founderLinkedIn: "https://www.linkedin.com/in/haseeb-ullah-640531253/",
   location: "Chakdara, Lower Dir, Khyber Pakhtunkhwa, Pakistan",
 } as const;
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://academy.hesodevixstudio.com";

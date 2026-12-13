@@ -10,6 +10,7 @@ import { storageRoot } from "./lib/storage";
 import { errorHandler, notFoundHandler } from "./middleware/error";
 import { originGuard } from "./middleware/auth";
 import { authRouter } from "./routes/auth";
+import { studentVerification } from "./routes/student-verification";
 import { publicRouter } from "./routes/public";
 import { studentRouter } from "./routes/student";
 import { catalogAdmin } from "./routes/catalog-admin";
@@ -50,6 +51,7 @@ export function createApp() {
   app.use("/api/public", publicRouter);
   app.use("/api/me", studentRouter);
   app.use("/api/manage", catalogAdmin);
+  app.use("/api/admin/student-verification", studentVerification);
   app.use("/api/admin", adminExtra);
   app.use("/api/admin", adminOps);
   app.use("/api/live", liveRouter);

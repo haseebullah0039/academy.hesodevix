@@ -39,11 +39,11 @@ adminExtra.get("/certificates/candidates", ah(async (req, res) => {
   const rows = await prisma.enrollment.findMany({
     where: { status: { in: ["APPROVED", "ACTIVE", "COMPLETED"] }, ...(q.q ? { user: { fullName: { contains: q.q } } } : {}) },
     orderBy: { createdAt: "desc" }, take: 200,
-    include: { user: { select: { id: true, fullName: true, student: { select: { studentCode: true, guardianName: true } } } }, course: { select: { id: true, title: true, durationWeeks: true } }, batch: { select: { name: true } } } });
+    include: { user: { select: { id: true, fullName: true, student: { select: { studentCode: true, guardianName: true, fatherName: true, cnic: true } } } }, course: { select: { id: true, title: true, durationWeeks: true } }, batch: { select: { name: true } } } });
   const have = await prisma.certificate.findMany({ where: { revokedAt: null, OR: rows.map((r) => ({ userId: r.userId, courseId: r.courseId })) }, select: { userId: true, courseId: true } });
   const taken = new Set(have.map((h) => `${h.userId}:${h.courseId}`));
   res.json({ items: rows.filter((r) => !taken.has(`${r.userId}:${r.courseId}`)).map((r) => ({ enrollmentId: r.id, status: r.status, student: r.user.fullName, studentCode: r.user.student?.studentCode,
-    suggestedFatherName: r.user.student?.guardianName ?? "", course: r.course.title, duration: r.course.durationWeeks ? `${r.course.durationWeeks} weeks` : "", batch: r.batch?.name ?? "" })) });
+    suggestedFatherName: r.user.student?.fatherName ?? r.user.student?.guardianName ?? "", suggestedCnic: r.user.student?.cnic ?? "", course: r.course.title, duration: r.course.durationWeeks ? `${r.course.durationWeeks} weeks` : "", batch: r.batch?.name ?? "" })) });
 }));
 
 adminExtra.post("/certificates/issue", ah(async (req, res) => {
@@ -162,4 +162,18 @@ adminExtra.get("/gallery/items/:id/file", ah(async (req, res) => { // staff prev
   const item = await prisma.galleryItem.findUnique({ where: { id: idParam(req) } });
   if (!item?.fileKey) throw notFound("No file");
   res.set("Cache-Control", "private, no-store").sendFile(resolveKey(item.fileKey));
+}));
+
+// ── Public admission applications (staff only) ──
+adminExtra.get("/applications", ah(async (req, res) => {
+  const { status } = query(req, z.object({ status: z.enum(["NEW", "CONTACTED", "APPROVED", "REJECTED"]).optional() }));
+  res.json({ items: await prisma.admissionApplication.findMany({ where: status ? { status } : {}, orderBy: { createdAt: "desc" }, take: 300,
+    include: { course: { select: { title: true, slug: true } }, batch: { select: { name: true } } } }) });
+}));
+adminExtra.post("/applications/:id/status", ah(async (req, res) => {
+  const id = idParam(req);
+  const d = body(req, z.object({ status: z.enum(["NEW", "CONTACTED", "APPROVED", "REJECTED"]), staffNote: z.string().max(1000).optional() }));
+  const a = await prisma.admissionApplication.update({ where: { id }, data: { status: d.status, ...(d.staffNote !== undefined ? { staffNote: stripTags(d.staffNote) } : {}) } });
+  await audit(req, `application.${d.status.toLowerCase()}`, "AdmissionApplication", id);
+  res.json({ item: a });
 }));

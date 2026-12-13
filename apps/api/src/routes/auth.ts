@@ -4,11 +4,11 @@ import { z } from "zod";
 import { prisma } from "../db";
 import { config, isProd } from "../config";
 import { ah } from "../lib/async";
-import { badRequest, unauthorized } from "../lib/errors";
-import { hashPassword, randomToken, sha256, signAccess, stripTags, verifyPassword } from "../lib/security";
+import { badRequest, conflict, unauthorized } from "../lib/errors";
+import { hashPassword, normalizeCnic, normalizeMobile, randomToken, sha256, signAccess, stripTags, verifyPassword } from "../lib/security";
 import { sendMail } from "../lib/mailer";
 import { audit } from "../lib/audit";
-import { ACCESS_COOKIE, REFRESH_COOKIE, authenticate } from "../middleware/auth";
+import { ACCESS_COOKIE, REFRESH_COOKIE, authenticateAnyStatus } from "../middleware/auth";
 import { body } from "../middleware/validate";
 
 export const authRouter = Router();
@@ -20,15 +20,17 @@ const password = z.string().min(10, "Use at least 10 characters").max(128)
   .regex(/[a-z]/i, "Include letters").regex(/\d/, "Include a number");
 
 const registerSchema = z.object({
-  fullName: z.string().trim().min(2).max(100),
-  email: z.string().trim().toLowerCase().email().max(200),
-  phone: z.string().trim().max(30).optional(),
+  fullName: z.string().trim().min(3, "Enter your full name as per official documents").max(100),
+  fatherName: z.string().trim().min(3, "Enter your father's full name").max(100),
+  cnic: z.string().trim().transform((v, ctx) => { const n = normalizeCnic(v); if (!n) ctx.addIssue({ code: "custom", message: "Enter a valid CNIC (XXXXX-XXXXXXX-X)" }); return n ?? ""; }),
+  phone: z.string().trim().transform((v, ctx) => { const n = normalizeMobile(v); if (!n) ctx.addIssue({ code: "custom", message: "Enter a valid Pakistani mobile number (03XX-XXXXXXX)" }); return n ?? ""; }),
+  email: z.string().trim().toLowerCase().email("Enter a valid email address").max(200),
+  gender: z.enum(["MALE", "FEMALE", "OTHER"], { message: "Select your gender" }),
+  dateOfBirth: z.coerce.date({ message: "Enter your date of birth" }).refine((d) => { const age = (Date.now() - d.getTime()) / 31557600000; return age >= 5 && age <= 100; }, "Enter a valid date of birth"),
   password,
-  education: z.string().trim().max(200).optional(),
-  city: z.string().trim().max(100).optional(),
-  preferredMode: z.enum(["ONLINE", "PHYSICAL", "HYBRID"]).default("ONLINE"),
+  confirmPassword: z.string().max(128),
   referralCode: z.string().trim().max(40).optional(),
-});
+}).refine((d) => d.password === d.confirmPassword, { path: ["confirmPassword"], message: "Passwords do not match" });
 
 const emailVerificationEnforced = () => isProd || !!config.SMTP_HOST;
 
@@ -68,9 +70,9 @@ async function sendVerification(userId: string, email: string, name: string) {
 
 authRouter.post("/register", strict, ah(async (req, res) => {
   const d = body(req, registerSchema);
-  const exists = await prisma.user.findUnique({ where: { email: d.email } });
-  // Generic response to avoid account enumeration
-  if (exists) return void res.status(201).json({ ok: true, needsVerification: emailVerificationEnforced() });
+  // Clear duplicate messages (registration is rate limited, so enumeration is bounded).
+  if (await prisma.user.findUnique({ where: { email: d.email } })) throw conflict("An account with this email address already exists. Please log in instead.");
+  if (await prisma.studentProfile.findUnique({ where: { cnic: d.cnic } })) throw conflict("A student account with this CNIC already exists. Contact the academy if you think this is a mistake.");
 
   const active = !emailVerificationEnforced();
   let referrer: { id: string; userId: string } | null = null;
@@ -84,12 +86,12 @@ authRouter.post("/register", strict, ah(async (req, res) => {
       email: d.email, passwordHash: await hashPassword(d.password), role: "STUDENT",
       status: active ? "ACTIVE" : "PENDING", emailVerifiedAt: active ? new Date() : null,
       fullName: stripTags(d.fullName), phone: d.phone,
-      student: { create: { studentCode: await newStudentCode(), education: d.education && stripTags(d.education),
-        city: d.city && stripTags(d.city), preferredMode: d.preferredMode, referredById: referrer?.userId } },
+      student: { create: { studentCode: await newStudentCode(), fatherName: stripTags(d.fatherName), cnic: d.cnic, gender: d.gender, dateOfBirth: d.dateOfBirth,
+        approvalStatus: "PENDING", referredById: referrer?.userId } },
     },
   });
   if (!active) await sendVerification(user.id, user.email, user.fullName);
-  res.status(201).json({ ok: true, needsVerification: !active });
+  res.status(201).json({ ok: true, needsVerification: !active, approval: "PENDING" });
 }));
 
 authRouter.post("/verify-email", strict, ah(async (req, res) => {
@@ -169,16 +171,16 @@ authRouter.post("/reset-password", strict, ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
-authRouter.get("/me", authenticate, ah(async (req, res) => {
+authRouter.get("/me", authenticateAnyStatus, ah(async (req, res) => {
   const u = await prisma.user.findUnique({
     where: { id: req.user!.id },
     select: { id: true, email: true, fullName: true, phone: true, role: true, avatarUrl: true, createdAt: true,
-      student: { select: { studentCode: true, preferredMode: true, education: true, city: true } } },
+      student: { select: { studentCode: true, preferredMode: true, education: true, city: true, approvalStatus: true, rejectionReason: true } } },
   });
   res.json({ user: u });
 }));
 
-authRouter.post("/change-password", authenticate, strict, ah(async (req, res) => {
+authRouter.post("/change-password", authenticateAnyStatus, strict, ah(async (req, res) => {
   const d = body(req, z.object({ current: z.string().max(128), password }));
   const u = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } });
   if (!(await verifyPassword(d.current, u.passwordHash))) throw badRequest("Current password is incorrect");

@@ -2,7 +2,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronLeft, ChevronRight, ImageIcon, Play, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ImageIcon, Maximize2, Play, X } from "lucide-react";
 
 export type GItem = { id: string; title: string; description?: string | null; type: "IMAGE" | "VIDEO"; category: { slug: string; name: string }; src: string | null; mime?: string | null; embedUrl: string | null; thumb: string | null };
 export type GCat = { slug: string; name: string; count: number };
@@ -33,7 +33,7 @@ export function GalleryClient({ items, categories }: { items: GItem[]; categorie
       <div role="tablist" aria-label="Gallery categories" className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-2 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:justify-center sm:px-0 [&::-webkit-scrollbar]:hidden">
         {tabs.map((t) => (
           <button key={t.slug} role="tab" aria-selected={cat === t.slug} onClick={() => setCat(t.slug)}
-            className={`shrink-0 whitespace-nowrap rounded-full border px-5 py-2.5 text-sm font-semibold transition ${cat === t.slug ? "border-brand-ink bg-brand-ink text-white" : "border-brand-violet/15 bg-white text-brand-violet/70 hover:border-brand-purple hover:text-brand-purple"}`}>
+            className={`shrink-0 whitespace-nowrap rounded-full border px-5 py-2.5 text-sm font-semibold transition ${cat === t.slug ? "border-transparent bg-gradient-to-r from-brand-purple to-brand-violet text-white shadow-glow" : "border-brand-violet/15 bg-white text-brand-violet/70 hover:border-brand-purple hover:text-brand-purple"}`}>
             {t.name} <span className={cat === t.slug ? "text-brand-orange" : "text-brand-violet/35"}>{t.count}</span></button>))}
       </div>
 
@@ -41,14 +41,15 @@ export function GalleryClient({ items, categories }: { items: GItem[]; categorie
         <AnimatePresence mode="popLayout">
           {visible.map((g, n) => (
             <motion.li layout key={g.id} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} className="break-inside-avoid">
-              <button onClick={() => setOpen(n)} className="group relative block w-full overflow-hidden rounded-3xl bg-brand-ink text-left shadow-card focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple" aria-label={`${g.type === "VIDEO" ? "Play video" : "View image"}: ${g.title}`}>
+              <button onClick={() => setOpen(n)} className="group relative block w-full overflow-hidden rounded-3xl bg-brand-ink text-left shadow-card ring-1 ring-brand-violet/10 transition duration-300 hover:-translate-y-1 hover:shadow-glow hover:ring-brand-purple/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-purple" aria-label={`${g.type === "VIDEO" ? "Play video" : "View image"}: ${g.title}`}>
                 {g.type === "IMAGE" && g.src ? <Image src={g.src} alt={g.title} width={800} height={600} unoptimized className="h-auto w-full transition duration-500 group-hover:scale-[1.04]" />
                   : g.thumb ? <Image src={g.thumb} alt={g.title} width={640} height={360} unoptimized className="aspect-video w-full object-cover transition duration-500 group-hover:scale-[1.04]" />
                   : <div className="flex aspect-video w-full items-center justify-center bg-gradient-to-br from-brand-violet to-brand-ink" />}
                 {g.type === "VIDEO" && <span className="absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-brand-orange text-brand-ink shadow-lift transition group-hover:scale-110"><Play size={22} className="ml-0.5" fill="currentColor" /></span>}
-                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-brand-ink/90 to-transparent p-4 pt-12 text-white">
-                  <span className="text-[11px] font-semibold uppercase tracking-widest text-brand-orange">{g.category.name}</span>
-                  <span className="mt-0.5 block font-semibold leading-snug">{g.title}</span>
+                {g.type === "IMAGE" && <span aria-hidden className="absolute right-3 top-3 flex h-9 w-9 scale-75 items-center justify-center rounded-full bg-white/90 text-brand-ink opacity-0 transition group-hover:scale-100 group-hover:opacity-100"><Maximize2 size={15} /></span>}
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-brand-ink/95 via-brand-ink/50 to-transparent p-4 pt-14 text-white">
+                  <span className="inline-block rounded-full bg-brand-orange px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-brand-ink">{g.category.name}</span>
+                  <span className="mt-1.5 block font-semibold leading-snug">{g.title}</span>
                 </span>
               </button>
             </motion.li>))}

@@ -5,7 +5,7 @@ import { post, upload } from "@/lib/api";
 import { Alert, Field, useSubmit } from "@/components/ui/Form";
 import { Badge, PageTitle, Panel, Table, dt, useLoad } from "@/components/dash/ui";
 
-type Cand = { enrollmentId: string; status: string; student: string; studentCode?: string; suggestedFatherName: string; course: string; duration: string; batch: string };
+type Cand = { enrollmentId: string; status: string; student: string; studentCode?: string; suggestedFatherName: string; suggestedCnic?: string; course: string; duration: string; batch: string };
 
 export default function CertificatesAdmin() {
   const cands = useLoad<{ items: Cand[] }>("/admin/certificates/candidates");
@@ -40,7 +40,7 @@ export default function CertificatesAdmin() {
             {cands.data?.items.map((c) => <option key={c.enrollmentId} value={c.enrollmentId}>{c.student}{c.studentCode ? ` (${c.studentCode})` : ""} — {c.course}{c.status === "COMPLETED" ? " ✓ completed" : ` [${c.status.toLowerCase()}]`}</option>)}
           </select></Field></div>
         <Field label="Father name *"><input key={sel?.enrollmentId} name="fatherName" required minLength={2} maxLength={100} className="input" defaultValue={sel?.suggestedFatherName} /></Field>
-        <Field label="CNIC (13 digits, restricted to staff)"><input name="cnic" inputMode="numeric" placeholder="17301-1234567-9" className="input" autoComplete="off" /></Field>
+        <Field label="CNIC (13 digits, restricted to staff)"><input key={sel?.enrollmentId} name="cnic" inputMode="numeric" placeholder="17301-1234567-9" className="input" autoComplete="off" defaultValue={sel?.suggestedCnic} /></Field>
         <Field label="Course duration"><input key={sel?.enrollmentId} name="durationText" className="input" placeholder="e.g. 12 weeks" defaultValue={sel?.duration} /></Field>
         <Field label="Student photograph (JPG / PNG / WebP)"><input name="photo" type="file" accept="image/png,image/jpeg,image/webp" className="input" /></Field>
         <label className="flex items-start gap-3 rounded-xl bg-brand-ivory p-4 text-sm sm:col-span-2"><input type="checkbox" name="publicConsent" className="mt-1" />

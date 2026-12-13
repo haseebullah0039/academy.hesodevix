@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { get, post } from "./api";
 
 export type Role = "SUPER_ADMIN" | "ADMIN" | "INSTRUCTOR" | "STUDENT";
-export interface Me { id: string; fullName: string; email: string; role: Role; avatarUrl?: string | null; student?: { studentCode: string } | null }
+export interface Me { id: string; fullName: string; email: string; role: Role; avatarUrl?: string | null; student?: { studentCode: string; approvalStatus?: "PENDING" | "APPROVED" | "REJECTED"; rejectionReason?: string | null } | null }
 interface Ctx { user: Me | null; loading: boolean; refresh: () => Promise<void>; logout: () => Promise<void> }
 const AuthCtx = createContext<Ctx>({ user: null, loading: true, refresh: async () => {}, logout: async () => {} });
 

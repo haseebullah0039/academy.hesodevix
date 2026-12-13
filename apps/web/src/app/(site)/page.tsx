@@ -11,6 +11,7 @@ import { ClassSchedules } from "@/components/home/ClassSchedules";
 import { FeaturedCourses } from "@/components/home/FeaturedCourses";
 import { Reveal } from "@/components/ui/Reveal";
 import { type CourseCardData } from "@/components/CourseCard";
+import { HostingBanner } from "@/components/HostingPromo";
 import { FaqSection } from "@/components/home/FaqSection";
 import { serverGet } from "@/lib/api";
 import { BENEFITS, DAYS, DEFAULT_FAQS } from "@/lib/content";
@@ -112,6 +113,8 @@ export default async function Home() {
       ) : null}
 
       {/* FAQ */}
+      <HostingBanner />
+
       <FaqSection items={faqItems} />
 
       {/* Final CTA — full-bleed photo */}

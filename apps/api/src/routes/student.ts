@@ -1,3 +1,4 @@
+import { feeCents } from "../lib/fees";
 import { Router } from "express";
 import fs from "node:fs";
 import { z } from "zod";
@@ -18,14 +19,17 @@ studentRouter.use(authenticate);
 // ── Profile ──
 studentRouter.patch("/profile", ah(async (req, res) => {
   const d = body(req, z.object({
-    fullName: z.string().trim().min(2).max(100).optional(), phone: z.string().max(30).optional(),
-    education: z.string().max(200).optional(), institution: z.string().max(200).optional(), city: z.string().max(100).optional(),
-    address: z.string().max(300).optional(), guardianName: z.string().max(100).optional(), guardianPhone: z.string().max(30).optional(),
-    preferredMode: z.enum(["ONLINE", "PHYSICAL", "HYBRID"]).optional(), dateOfBirth: z.coerce.date().optional(), gender: z.string().max(20).optional(),
+    // Verified identity (full name, father name, CNIC, gender, date of birth) is deliberately NOT editable here — see admin identity correction.
+    phone: z.string().max(30).optional(),
+    education: z.string().max(2000).optional(), institution: z.string().max(200).optional(), city: z.string().max(100).optional(),
+    address: z.string().max(300).optional(), province: z.string().max(100).optional(), postalCode: z.string().max(20).optional(),
+    emergencyName: z.string().max(100).optional(), emergencyPhone: z.string().max(30).optional(), additionalInfo: z.string().max(2000).optional(),
+    guardianName: z.string().max(100).optional(), guardianPhone: z.string().max(30).optional(),
+    preferredMode: z.enum(["ONLINE", "PHYSICAL", "HYBRID"]).optional(),
   }));
-  const { fullName, phone, ...profile } = d;
+  const { phone, ...profile } = d;
   const clean = Object.fromEntries(Object.entries(profile).map(([k, v]) => [k, typeof v === "string" ? stripTags(v) : v]));
-  await prisma.user.update({ where: { id: req.user!.id }, data: { ...(fullName ? { fullName: stripTags(fullName) } : {}), phone,
+  await prisma.user.update({ where: { id: req.user!.id }, data: { phone,
     ...(req.user!.role === "STUDENT" ? { student: { update: clean } } : {}) } });
   res.json({ ok: true });
 }));
@@ -34,6 +38,15 @@ studentRouter.post("/avatar", uploader("image").single("file"), ah(async (req, r
   const url = `/api/files/avatar/${req.file.filename}`;
   await prisma.user.update({ where: { id: req.user!.id }, data: { avatarUrl: url } });
   res.json({ avatarUrl: url });
+}));
+
+studentRouter.get("/profile", ah(async (req, res) => {
+  const u = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id }, include: { student: true } });
+  const s = u.student;
+  res.json({ profile: { fullName: u.fullName, email: u.email, phone: u.phone, avatarUrl: u.avatarUrl, studentCode: s?.studentCode, fatherName: s?.fatherName,
+    cnic: s?.cnic ? `*****-*******-${s.cnic.slice(12)}` : null, gender: s?.gender, dateOfBirth: s?.dateOfBirth, approvedAt: s?.reviewedAt,
+    address: s?.address, city: s?.city, province: s?.province, postalCode: s?.postalCode, emergencyName: s?.emergencyName, emergencyPhone: s?.emergencyPhone,
+    education: s?.education, institution: s?.institution, additionalInfo: s?.additionalInfo } });
 }));
 
 // ── Enrollment ──
@@ -50,7 +63,7 @@ studentRouter.post("/enroll", ah(async (req, res) => {
   }
   const existing = await prisma.enrollment.findUnique({ where: { userId_courseId: { userId: req.user!.id, courseId: course.id } } });
   if (existing && !["REJECTED", "CANCELLED"].includes(existing.status)) throw badRequest("You have already applied for this course");
-  const free = course.isFree || course.priceCents === 0;
+  const free = course.isFree || feeCents(course, d.mode) === 0;
   const data = { mode: d.mode, batchId: d.batchId, note: d.note && stripTags(d.note), status: free ? "ACTIVE" as const : "APPLIED" as const };
   const e = existing
     ? await prisma.enrollment.update({ where: { id: existing.id }, data })
@@ -182,7 +195,7 @@ studentRouter.post("/payments", uploader("proof").single("proof"), ah(async (req
   if (!m) throw badRequest("Payment method unavailable");
   if (await prisma.payment.count({ where: { enrollmentId: e.id, status: { in: ["PENDING", "VERIFIED"] } } })) throw badRequest("A payment is already pending or verified for this enrollment");
   // Amount comes from the course price on the server, never from the client
-  const p = await prisma.payment.create({ data: { enrollmentId: e.id, userId: req.user!.id, methodId: m.id, amountCents: e.course.priceCents,
+  const p = await prisma.payment.create({ data: { enrollmentId: e.id, userId: req.user!.id, methodId: m.id, amountCents: feeCents(e.course, e.mode),
     currency: e.course.currency, transactionRef: d.transactionRef && stripTags(d.transactionRef), proofKey: req.file ? keyFor("proof", req.file.filename) : undefined } });
   res.status(201).json({ item: p });
 }));

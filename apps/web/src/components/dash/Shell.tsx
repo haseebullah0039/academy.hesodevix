@@ -8,6 +8,7 @@ import { Logo } from "@/components/Logo";
 import { Spinner } from "@/components/ui/Spinner";
 import { useAuth, type Role } from "@/lib/auth";
 import { get } from "@/lib/api";
+import { AccountStatus } from "@/components/dash/AccountStatus";
 
 export interface NavItem { href: string; label: string; icon: ComponentType<{ size?: number }>; exact?: boolean }
 
@@ -23,9 +24,11 @@ export function Shell({ nav, roles, title, children }: { nav: NavItem[]; roles: 
 
   useEffect(() => { if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(path)}`); }, [loading, user, router, path]);
   useEffect(() => { setOpen(false); }, [path]);
-  useEffect(() => { if (user) get("/me/notifications").then((r) => setUnread(r.items.filter((n: any) => !n.readAt).length)).catch(() => {}); }, [user, path]);
+  const blocked = user?.role === "STUDENT" && user.student?.approvalStatus && user.student.approvalStatus !== "APPROVED";
+  useEffect(() => { if (user && !blocked) get("/me/notifications").then((r) => setUnread(r.items.filter((n: any) => !n.readAt).length)).catch(() => {}); }, [user, path, blocked]);
 
   if (loading || !user) return <div className="min-h-screen"><Spinner label="Loading your workspace" /></div>;
+  if (blocked) return <AccountStatus status={user.student!.approvalStatus as "PENDING" | "REJECTED"} reason={user.student!.rejectionReason} />;
   if (!roles.includes(user.role)) return (<div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center"><h1 className="text-2xl font-bold">You don&apos;t have access to this area</h1><Link className="btn-purple" href="/">Back to website</Link></div>);
 
   const side = (

@@ -5,6 +5,7 @@ import { ah } from "../lib/async";
 import { audit } from "../lib/audit";
 import { assertCourseManage, slugify } from "../lib/access";
 import { badRequest, notFound } from "../lib/errors";
+import { courseDetailSelect, shapeCourseDetail } from "../lib/course-public";
 import { keyFor, uploader } from "../lib/storage";
 import { stripTags } from "../lib/security";
 import { authenticate, isStaff, staff, staffOrInstructor } from "../middleware/auth";
@@ -54,6 +55,12 @@ const courseSchema = z.object({
   categoryId: z.string().min(1), instructorId: z.string().nullable().optional(),
   completionPercent: z.number().int().min(1).max(100).default(80), requireQuizzesPassed: z.boolean().default(false),
   seoTitle: z.string().max(70).optional(), seoDescription: z.string().max(170).optional(),
+  totalDays: z.number().int().min(1).max(2000).nullable().optional(), classesPerWeek: z.number().int().min(1).max(14).nullable().optional(),
+  classMinutes: z.number().int().min(10).max(720).nullable().optional(), audience: z.string().max(2000).nullable().optional(),
+  tools: z.array(z.string().max(120)).max(30).optional(), highlights: z.array(z.string().max(120)).max(8).optional(),
+  faqs: z.array(z.object({ question: z.string().trim().min(3).max(240), answer: z.string().trim().min(3).max(2000) })).max(30).optional(),
+  admissionsOpen: z.boolean().optional(), isProgram: z.boolean().optional(),
+  onlinePriceCents: z.number().int().min(0).nullable().optional(), physicalPriceCents: z.number().int().min(0).nullable().optional(),
 });
 
 catalogAdmin.get("/courses", ah(async (req, res) => {
@@ -67,6 +74,13 @@ catalogAdmin.get("/courses/:id", ah(async (req, res) => {
     include: { modules: { orderBy: { sortOrder: "asc" }, include: { lessons: { orderBy: { sortOrder: "asc" } } } },
       materials: true, assignments: true, quizzes: { include: { _count: { select: { questions: true } } } } } }) });
 }));
+// Same payload as the public course page, but for any status (draft preview for staff / the course's instructor)
+catalogAdmin.get("/courses/:id/preview", ah(async (req, res) => {
+  const id = idParam(req); await assertCourseManage(req, id);
+  const c = await prisma.course.findUnique({ where: { id }, select: { ...courseDetailSelect(), status: true } });
+  if (!c) throw notFound();
+  res.json({ course: shapeCourseDetail(c) });
+}));
 catalogAdmin.post("/courses", staff, ah(async (req, res) => {
   const d = body(req, courseSchema);
   let slug = slugify(d.title);
@@ -79,7 +93,7 @@ catalogAdmin.patch("/courses/:id", ah(async (req, res) => {
   const id = idParam(req); await assertCourseManage(req, id);
   let d = body(req, courseSchema.partial());
   // Instructors may edit content fields, but not pricing/assignment/ownership
-  if (!isStaff(req.user!.role)) { const { priceCents, isFree, instructorId, categoryId, currency, ...safe } = d; d = safe; }
+  if (!isStaff(req.user!.role)) { const { priceCents, isFree, instructorId, categoryId, currency, onlinePriceCents, physicalPriceCents, admissionsOpen, isProgram, ...safe } = d; d = safe; }
   const c = await prisma.course.update({ where: { id }, data: d });
   await audit(req, "course.update", "Course", id);
   res.json({ item: c });
@@ -104,16 +118,18 @@ catalogAdmin.delete("/courses/:id", staff, ah(async (req, res) => {
 }));
 
 // ── Modules & lessons ──
+const moduleSchema = z.object({ title: z.string().trim().min(2).max(140), sortOrder: z.number().int().default(0),
+  description: z.string().max(2000).nullable().optional(), durationText: z.string().max(100).nullable().optional(), outcomes: z.array(z.string().max(200)).max(15).optional() });
 catalogAdmin.post("/courses/:id/modules", ah(async (req, res) => {
   const courseId = idParam(req); await assertCourseManage(req, courseId);
-  const d = body(req, z.object({ title: z.string().trim().min(2).max(140), sortOrder: z.number().int().default(0) }));
+  const d = body(req, moduleSchema);
   res.status(201).json({ item: await prisma.module.create({ data: { ...d, courseId } }) });
 }));
 catalogAdmin.patch("/modules/:id", ah(async (req, res) => {
   const id = idParam(req);
   const m = await prisma.module.findUnique({ where: { id } }); if (!m) throw notFound();
   await assertCourseManage(req, m.courseId);
-  res.json({ item: await prisma.module.update({ where: { id }, data: body(req, z.object({ title: z.string().min(2).max(140), sortOrder: z.number().int() }).partial()) }) });
+  res.json({ item: await prisma.module.update({ where: { id }, data: body(req, moduleSchema.partial()) }) });
 }));
 catalogAdmin.delete("/modules/:id", ah(async (req, res) => {
   const id = idParam(req);

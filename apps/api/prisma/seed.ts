@@ -6,11 +6,13 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-const CATEGORIES = ["Graphic Designing", "UI/UX Designing", "Video Editing", "Motion Graphics", "Web Development", "Frontend Development",
+const MAIN_CATEGORIES = ["Web Development", "Digital Marketing", "Graphic Designing", "Essential Computers"];
+const OTHER_CATEGORIES = ["Graphic Designing", "UI/UX Designing", "Video Editing", "Motion Graphics", "Web Development", "Frontend Development",
   "Backend Development", "Full-Stack Development", "WordPress Development", "Software Development", "Desktop Application Development",
   "Mobile Application Development", "Game Development", "Python Programming", "Digital Marketing", "SEO", "On-Page SEO", "Off-Page SEO",
   "Technical SEO", "Social Media Marketing", "YouTube Automation", "Facebook Automation", "Freelancing", "Basic Computer", "CIT",
-  "Office Automation", "Microsoft Office"];
+  "Office Automation", "Microsoft Office"].filter((n) => !MAIN_CATEGORIES.includes(n));
+const CATEGORIES = [...MAIN_CATEGORIES, ...OTHER_CATEGORIES];
 
 const GALLERY_CATEGORIES = ["Academy Events", "Workshops & Seminars", "Classroom Activities", "Student Projects", "Graduation Ceremonies", "Training Sessions", "Videos"];
 
@@ -19,7 +21,7 @@ async function main() {
   for (const [i, name] of GALLERY_CATEGORIES.entries())
     await prisma.galleryCategory.upsert({ where: { slug: slugify(name) }, update: {}, create: { name, slug: slugify(name), sortOrder: i } });
   for (const [i, name] of CATEGORIES.entries())
-    await prisma.category.upsert({ where: { slug: slugify(name) }, update: {}, create: { name, slug: slugify(name), sortOrder: i } });
+    await prisma.category.upsert({ where: { slug: slugify(name) }, update: { sortOrder: i }, create: { name, slug: slugify(name), sortOrder: i } });
 
   const email = process.env.SEED_ADMIN_EMAIL?.toLowerCase(), pw = process.env.SEED_ADMIN_PASSWORD;
   if (email && pw) {

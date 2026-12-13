@@ -1,3 +1,4 @@
+import { feeCents } from "../lib/fees";
 import { Router } from "express";
 import fs from "node:fs";
 import { z } from "zod";
@@ -65,7 +66,7 @@ adminOps.get("/enrollments", ah(async (req, res) => {
 adminOps.post("/enrollments/:id/status", ah(async (req, res) => {
   const id = idParam(req); const { status, note } = body(req, z.object({ status: z.enum(["APPROVED", "ACTIVE", "REJECTED", "CANCELLED"]), note: z.string().max(500).optional() }));
   const e = await prisma.enrollment.findUnique({ where: { id }, include: { course: true } }); if (!e) throw notFound();
-  if (status === "ACTIVE" && !e.course.isFree && e.course.priceCents > 0 && !(await prisma.payment.count({ where: { enrollmentId: id, status: "VERIFIED" } })))
+  if (status === "ACTIVE" && !e.course.isFree && feeCents(e.course, e.mode) > 0 && !(await prisma.payment.count({ where: { enrollmentId: id, status: "VERIFIED" } })))
     throw badRequest("Verify a payment before activating a paid enrollment");
   await prisma.enrollment.update({ where: { id }, data: { status, note } });
   await notify(e.userId, `Enrollment ${status.toLowerCase()}`, `${e.course.title}`, "/dashboard/courses", true);
