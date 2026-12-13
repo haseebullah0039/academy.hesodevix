@@ -20,13 +20,16 @@ Websites → **Add website → Node.js Apps → Import Git repository** (`haseeb
 | Root directory | `./` |
 
 ## 3. Environment variables
-Add every variable from [`.env.hostinger.example`](../.env.hostinger.example) in the app's **Environment variables** section. Set **`BUILD_ON_INSTALL=1`** so the production build runs during Hostinger's `npm install` (local installs skip it). Required: `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `WEB_ORIGIN`, `PUBLIC_WEB_URL`, `NEXT_PUBLIC_SITE_URL`, `NODE_ENV=production`. Add `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` to create the first Super Admin.
+Add every variable from [`.env.hostinger.example`](../.env.hostinger.example) in the app's **Environment variables** section. Set **`BUILD_ON_INSTALL=1`** so the production build runs during Hostinger's `npm install` (local installs skip it). Required: `DATABASE_URL`, `WEB_ORIGIN`, `PUBLIC_WEB_URL`, `NEXT_PUBLIC_SITE_URL`, `NODE_ENV=production`. Add `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` to create the first Super Admin.
+`JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` are **optional**: when missing (or shorter than 32 characters) `server.js` generates them once and stores them in `~/academy-storage/.jwt-secrets.json` (mode 600, never logged), so they survive redeploys. Set your own to control rotation.
 `NEXT_PUBLIC_SITE_URL` is baked in at build time, so set it **before** deploying.
 
 ## 4. Deploy
 Push to `main` (auto-deploy) or press **Deploy**. What happens:
 1. **Build** (runs from `postinstall` because `BUILD_ON_INSTALL=1`; same as `npm run build`): `prisma generate` + `tsc` for the API, then `next build` for the website.
 2. **Start** (`node server.js`): applies migrations (`prisma migrate deploy`), seeds the Super Admin when the seed variables are set (idempotent), then starts the single HTTP server.
+
+The server starts listening immediately (Hostinger requires `listen()` within ~3 seconds). While migrations, the seed and Next.js start up, requests get a `503 "Starting up, try again in a few seconds"` (JSON for `/api/*`), and normal routing begins once everything is ready.
 
 Startup problems never crash the process silently: a failed migration is logged and the site still starts; if the API environment is invalid, the website loads and `/api/*` answers `503` until the variables are fixed (see the app **Logs**).
 
